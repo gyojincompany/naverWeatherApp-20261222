@@ -1,0 +1,135 @@
+# ver 0.5 네이버 날씨 크롤링 후 ui에 출력 완성
+
+import sys
+
+import PyQt5
+# 크롤링에 필요한 라이브러리
+from bs4 import BeautifulSoup
+import requests
+
+# 윈도우 ui에 필요한 라이브러리
+from PyQt5 import uic
+from PyQt5.QtWidgets import *
+from PyQt5.QtGui import QIcon, QPixmap
+
+form_class = uic.loadUiType("ui/weather_app.ui")[0]
+
+class WeatherApp(QMainWindow, form_class):
+    def __init__(self):
+        super().__init__()
+        self.setupUi(self)
+        self.setWindowTitle("오늘의 날씨")
+        self.setWindowIcon(QIcon("img/weather_icon.png"))
+        self.statusBar().showMessage("Weather Window Application VER 1.0.0")
+        self.search_btn.clicked.connect(self.weather_crawling) # 버튼 클릭 이벤트 처리
+        #엔터키 이벤트 처리
+        self.area_input.returnPressed.connect(self.weather_crawling)
+
+    def weather_crawling(self): # 네이버에서 날씨를 크롤링해오는 메서드
+        weatherArea = self.area_input.text() # 사용자가 입력한 지역명 텍스트 가져오기
+
+        if weatherArea == "":
+            QMessageBox.warning(self, "경고!", "조회할 날씨 지역은 필수 입력사항입니다.")
+            self.area_input.setFocus()  # 입력창으로 커서가 이동
+            return
+
+        url = f"https://search.naver.com/search.naver?query={weatherArea}+날씨"
+
+        response = requests.get(url)
+        weatherSoup = BeautifulSoup(response.text, "html.parser")
+
+        try:
+            # 날씨 조회 지역
+            areaText = weatherSoup.find("h2", {"class": "title"}).text.strip()
+            print("날씨조회지역: ", areaText)
+            self.area_output.setText(areaText)
+
+            # 현재 온도
+            nowTemperText = weatherSoup.select("div.temperature_text>strong")
+            # print(nowTemperText[0].text.strip())
+            nowTemperText = nowTemperText[0].text.strip()
+            nowTemperText = nowTemperText[5:]  # 현재 온도 문자열을 제외한 온도값만 추출 슬라이싱
+            print("현재 온도: ", nowTemperText)
+            self.temper_output.setText(nowTemperText)
+        except:
+            pass
+
+        try:
+            # 어제와의 온도 비교
+            yesterdayTemperText = (
+                weatherSoup.find("p", {"class": "summary"}).text.strip()
+            )
+            # print(yesterdayTemperText)
+
+            # 날씨 문자(맑음, 흐림, 비...)
+            weatherText = (
+                weatherSoup.find("span", {"class": "weather before_slash"}).text.strip()
+            )
+            print("오늘 날씨: ", weatherText)
+            self.weather_output.setText(weatherText)
+
+
+            yesterdayTemperText = yesterdayTemperText.replace(weatherText, "").strip()
+            # ex) "어제보다 1° 높아요  맑음" 에서 weatherText값인 "맑음"만 공백으로 변환한 후 strip() 적용
+            # -> 맑음 만 제거
+            print("어제와의 온도 비교: ", yesterdayTemperText)
+            self.yesterday_output.setText(yesterdayTemperText)
+
+            # 체감 온도
+            senseTemperText = weatherSoup.find("dd", {"class": "desc"}).text.strip()
+            print("체감 온도: ", senseTemperText)
+            self.sense_temper_output.setText(senseTemperText)
+
+            # 오늘 날씨 정보(미세먼지, 초미세먼지, 자외선...)
+            todayWeatherList = weatherSoup.select("ul.today_chart_list > li")
+            # print(todayWeatherList)
+
+            # 미세먼지 정보
+            dustInfo1 = todayWeatherList[0].find("span", {"class": "txt"}).text.strip()
+            print("미세먼지: ", dustInfo1)
+            self.dust1_output.setText(dustInfo1)
+
+            # 초미세먼지 정보
+            dustInfo2 = todayWeatherList[1].find("span", {"class": "txt"}).text.strip()
+            print("초미세먼지: ", dustInfo2)
+            self.dust2_output.setText(dustInfo2)
+            self.area_input.setFocus()  # 입력창으로 커서가 이동
+
+        except: # 해외 지역 날씨
+            try:
+                # 오늘 날씨(ex: 흐림, 맑음... )
+                weatherText = weatherSoup.find("p", {"class": "summary"}).text.strip()
+                senseTemperTextTemp = weatherSoup.select("p.summary > span.text")
+                senseTemperTextTemp = senseTemperTextTemp[0].text.strip()
+                # print(senseTemperTextTemp)
+                weatherText = weatherText.replace(senseTemperTextTemp, "").strip()
+                print("오늘 날씨: ", weatherText)
+                self.weather_output.setText(weatherText)
+
+                # 체감 온도
+                senseTemperText = weatherSoup.select("p.summary > span.text > em")
+                # print(senseTemperText[0].text.strip())
+                senseTemperText = senseTemperText[0].text.strip()
+                print("체감 온도: ", senseTemperText)
+                self.sense_temper_output.setText(senseTemperText)
+
+                #해외 날씨에 없는 날씨 정보
+                self.yesterday_output.setText("-")
+                self.dust1_output.setText("-")
+                self.dust2_output.setText("-")
+                self.area_input.setFocus()  # 입력창으로 커서가 이동
+
+            except:
+                print(f"입력하신 {weatherArea} 지역은 날씨 조회가 되지 않는 지역입니다.")
+                QMessageBox.warning(self, "경고!", f"입력하신 {weatherArea} 지역은 날씨 조회가 되지 않는 지역입니다.")
+                self.area_input.clear()
+                self.area_input.setFocus() # 입력창으로 커서가 이동
+
+
+if __name__ == '__main__':
+    app = QApplication(sys.argv)
+    ex = WeatherApp()
+    ex.show()
+    sys.exit(app.exec_())  # 윈도우를 닫았을때 종료
+
+
